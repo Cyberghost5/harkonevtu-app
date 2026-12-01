@@ -157,6 +157,7 @@ class _SessionInactivityTrackerState extends State<SessionInactivityTracker> wit
       widget.onNavigate(
         LoginScreen(
           initialEmail: userEmail,
+          isSessionLocked: true,
           onNavigate: widget.onNavigate,
           onLoginSuccess: () {
             widget.onNavigate(MainNavigationShell(onNavigate: widget.onNavigate));
