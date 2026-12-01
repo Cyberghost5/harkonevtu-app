@@ -59,4 +59,61 @@ class AppFormatters {
       return str;
     }
   }
+
+  /// Sanitizes phone number to standard Nigerian 11-digit format (e.g. 08012345678).
+  /// Strips spaces, dashes, brackets, +234, 234, trunk prefixes, and adds leading 0 if omitted.
+  static String sanitizePhoneNumber(String raw) {
+    if (raw.isEmpty) return '';
+
+    // Strip everything except numeric digits
+    var cleaned = raw.replaceAll(RegExp(r'\D'), '');
+
+    // Handle +234 (0) 80... -> digits become 234080...
+    if (cleaned.startsWith('2340')) {
+      cleaned = '0${cleaned.substring(4)}';
+    }
+    // Handle 0234...
+    else if (cleaned.startsWith('0234')) {
+      cleaned = '0${cleaned.substring(4)}';
+    }
+    // Handle standard international +23480... / 23480...
+    else if (cleaned.startsWith('234') && cleaned.length >= 13) {
+      cleaned = '0${cleaned.substring(3)}';
+    }
+    // Handle 10-digit number without leading zero (e.g. 8012345678, 7012345678, 9012345678)
+    else if (cleaned.length == 10 && RegExp(r'^[789]').hasMatch(cleaned)) {
+      cleaned = '0$cleaned';
+    }
+
+    // If longer than 11 digits and starts with 0, take first 11 digits
+    if (cleaned.length > 11 && cleaned.startsWith('0')) {
+      cleaned = cleaned.substring(0, 11);
+    }
+
+    return cleaned;
+  }
+
+  /// Sanitizes any phone number into standard Nigerian 11-digit format (e.g. 08012345678).
+  /// Strips out all non-digit characters, handles international dialing codes (+234, 234),
+  /// trunk prefixes (2340, 0234), and missing leading zeros (e.g. 8031234567 -> 08031234567).
+  static String sanitizePhoneNumber(String raw) {
+    var cleaned = raw.replaceAll(RegExp(r'\D'), '');
+
+    // Handle +234 (0) 80... or similar formats
+    if (cleaned.startsWith('2340')) {
+      cleaned = '0${cleaned.substring(4)}';
+    } else if (cleaned.startsWith('0234')) {
+      cleaned = '0${cleaned.substring(4)}';
+    } else if (cleaned.startsWith('234') && cleaned.length >= 13) {
+      cleaned = '0${cleaned.substring(3)}';
+    } else if (cleaned.length == 10 && RegExp(r'^[789]').hasMatch(cleaned)) {
+      cleaned = '0$cleaned';
+    }
+
+    if (cleaned.length > 11 && cleaned.startsWith('0')) {
+      cleaned = cleaned.substring(0, 11);
+    }
+
+    return cleaned;
+  }
 }
