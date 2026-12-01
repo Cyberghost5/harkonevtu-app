@@ -97,6 +97,9 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
         vtuProvider.clearNetworkLookup();
       }
     }
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _pickContact() async {
@@ -166,9 +169,14 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
     final plan = _selectedPlan;
     if (plan == null) return;
 
+    final saveBeneficiary = _saveBeneficiary;
+    final beneficiaryName = _beneficiaryNameController.text.trim();
+
     _phoneController.clear();
+    _beneficiaryNameController.clear();
     setState(() {
       _selectedPlan = null;
+      _saveBeneficiary = false;
     });
 
     Navigator.push(
@@ -184,8 +192,8 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
             planId: plan.id,
             phone: phone,
             pin: pin,
-            saveBeneficiary: _saveBeneficiary,
-            beneficiaryName: _beneficiaryNameController.text.trim(),
+            saveBeneficiary: saveBeneficiary,
+            beneficiaryName: beneficiaryName,
           ),
         ),
       ),
@@ -313,7 +321,7 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
               ClayTextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
-                maxLength: 11,
+                maxLength: 14,
                 hintText: 'e.g. 08012345678',
                 prefixIcon: Icon(Icons.phone_android_rounded, color: subCol),
                 onChanged: _onPhoneChanged,

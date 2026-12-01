@@ -92,28 +92,4 @@ class AppFormatters {
 
     return cleaned;
   }
-
-  /// Sanitizes any phone number into standard Nigerian 11-digit format (e.g. 08012345678).
-  /// Strips out all non-digit characters, handles international dialing codes (+234, 234),
-  /// trunk prefixes (2340, 0234), and missing leading zeros (e.g. 8031234567 -> 08031234567).
-  static String sanitizePhoneNumber(String raw) {
-    var cleaned = raw.replaceAll(RegExp(r'\D'), '');
-
-    // Handle +234 (0) 80... or similar formats
-    if (cleaned.startsWith('2340')) {
-      cleaned = '0${cleaned.substring(4)}';
-    } else if (cleaned.startsWith('0234')) {
-      cleaned = '0${cleaned.substring(4)}';
-    } else if (cleaned.startsWith('234') && cleaned.length >= 13) {
-      cleaned = '0${cleaned.substring(3)}';
-    } else if (cleaned.length == 10 && RegExp(r'^[789]').hasMatch(cleaned)) {
-      cleaned = '0$cleaned';
-    }
-
-    if (cleaned.length > 11 && cleaned.startsWith('0')) {
-      cleaned = cleaned.substring(0, 11);
-    }
-
-    return cleaned;
-  }
 }
