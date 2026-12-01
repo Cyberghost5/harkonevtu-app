@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
 import '../../providers/vtu_provider.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/app_config_provider.dart';
@@ -21,9 +22,12 @@ class DataBundlesScreen extends StatefulWidget {
 
 class _DataBundlesScreenState extends State<DataBundlesScreen> {
   final _phoneController = TextEditingController();
+  final _beneficiaryNameController = TextEditingController();
+  final _contactPicker = FlutterNativeContactPicker();
   String _selectedNetwork = 'mtn';
   String _selectedTypeFilter = '';
   DataPlanModel? _selectedPlan;
+  bool _saveBeneficiary = false;
 
   final List<Map<String, dynamic>> _networks = [
     {'key': 'mtn', 'name': 'MTN', 'color': const Color(0xFFFACC15)},
@@ -39,6 +43,7 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
       final vtuProvider = Provider.of<VtuProvider>(context, listen: false);
       vtuProvider.clearNetworkLookup();
       vtuProvider.fetchDataNetworks();
+      vtuProvider.fetchBeneficiaries(service: 'data');
       _loadDataPlans();
     });
   }
@@ -46,6 +51,7 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
   @override
   void dispose() {
     _phoneController.dispose();
+    _beneficiaryNameController.dispose();
     super.dispose();
   }
 
@@ -57,7 +63,14 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
   }
 
   void _onPhoneChanged(String val) async {
-    final clean = val.trim();
+    final sanitized = AppFormatters.sanitizePhoneNumber(val);
+    if (sanitized != val && sanitized.length == 11) {
+      _phoneController.value = TextEditingValue(
+        text: sanitized,
+        selection: TextSelection.collapsed(offset: sanitized.length),
+      );
+    }
+    final clean = sanitized.isEmpty ? val.trim() : sanitized;
     final vtuProvider = Provider.of<VtuProvider>(context, listen: false);
 
     if (clean.length == 11) {
@@ -82,6 +95,31 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
     } else {
       if (vtuProvider.detectedNetwork != null) {
         vtuProvider.clearNetworkLookup();
+      }
+    }
+  }
+
+  Future<void> _pickContact() async {
+    try {
+      final contact = await _contactPicker.selectPhoneNumber();
+      if (contact == null) return;
+
+      final rawNumber = contact.selectedPhoneNumber ??
+          (contact.phoneNumbers?.isNotEmpty == true ? contact.phoneNumbers!.first : null);
+
+      if (rawNumber != null && rawNumber.isNotEmpty) {
+        final sanitized = AppFormatters.sanitizePhoneNumber(rawNumber);
+        _phoneController.text = sanitized;
+        _onPhoneChanged(sanitized);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not access contacts: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
       }
     }
   }
@@ -146,6 +184,8 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
             planId: plan.id,
             phone: phone,
             pin: pin,
+            saveBeneficiary: _saveBeneficiary,
+            beneficiaryName: _beneficiaryNameController.text.trim(),
           ),
         ),
       ),
@@ -277,7 +317,141 @@ class _DataBundlesScreenState extends State<DataBundlesScreen> {
                 hintText: 'e.g. 08012345678',
                 prefixIcon: Icon(Icons.phone_android_rounded, color: subCol),
                 onChanged: _onPhoneChanged,
+                suffixIcon: IconButton(
+                  icon: Icon(Icons.contacts_rounded, color: primaryColor, size: 22),
+                  tooltip: 'Select from contacts',
+                  onPressed: _pickContact,
+                ),
               ),
+
+              // OPay-style Suggestions / Beneficiaries
+              Builder(
+                builder: (context) {
+                  final allBeneficiaries = vtuProvider.getDataBeneficiaries();
+                  final query = _phoneController.text.trim();
+                  final suggestions = allBeneficiaries.where((b) {
+                    if (query.isEmpty) return true;
+                    return b.phone.contains(query) ||
+                        (b.name != null && b.name!.toLowerCase().contains(query.toLowerCase()));
+                  }).take(8).toList();
+
+                  if (suggestions.isEmpty) return const SizedBox.shrink();
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 10),
+                      Text(
+                        'RECENT / BENEFICIARIES',
+                        style: TextStyle(
+                          color: subCol,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: suggestions.map((b) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8.0),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  _phoneController.text = b.phone;
+                                  _onPhoneChanged(b.phone);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? const Color(0xFF192234) : Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDark ? const Color(0xFF2E3A52) : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: b.isSaved ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        b.name != null && b.name!.isNotEmpty
+                                            ? '${b.name} (${b.phone.length >= 4 ? b.phone.substring(b.phone.length - 4) : b.phone})'
+                                            : b.phone,
+                                        style: TextStyle(
+                                          color: titleCol,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+
+              const SizedBox(height: 12),
+
+              // Add to Beneficiary Checkbox
+              Row(
+                children: [
+                  SizedBox(
+                    height: 24,
+                    width: 24,
+                    child: Checkbox(
+                      value: _saveBeneficiary,
+                      activeColor: primaryColor,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                      onChanged: (val) {
+                        setState(() {
+                          _saveBeneficiary = val ?? false;
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _saveBeneficiary = !_saveBeneficiary;
+                      });
+                    },
+                    child: Text(
+                      'Add to beneficiary',
+                      style: TextStyle(
+                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_saveBeneficiary) ...[
+                const SizedBox(height: 8),
+                ClayTextField(
+                  controller: _beneficiaryNameController,
+                  hintText: 'Beneficiary nickname (optional, e.g. Office, Bro)',
+                  prefixIcon: Icon(Icons.bookmark_border_rounded, color: subCol, size: 20),
+                ),
+              ],
               const SizedBox(height: 24),
 
               // Data Type Filter 3D Chips (Dynamically populated from /data/networks API)

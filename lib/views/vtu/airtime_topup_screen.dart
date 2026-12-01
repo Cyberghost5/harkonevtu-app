@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
 import '../../providers/vtu_provider.dart';
 import '../../core/utils/formatters.dart';
 import '../../providers/app_config_provider.dart';
@@ -20,7 +21,10 @@ class AirtimeTopupScreen extends StatefulWidget {
 class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
   final _phoneController = TextEditingController();
   final _amountController = TextEditingController();
+  final _beneficiaryNameController = TextEditingController();
+  final _contactPicker = FlutterNativeContactPicker();
   String _selectedNetwork = 'mtn';
+  bool _saveBeneficiary = false;
 
   final List<Map<String, dynamic>> _networks = [
     {'key': 'mtn', 'name': 'MTN', 'color': const Color(0xFFFACC15)},
@@ -36,7 +40,9 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        Provider.of<VtuProvider>(context, listen: false).clearNetworkLookup();
+        final vtu = Provider.of<VtuProvider>(context, listen: false);
+        vtu.clearNetworkLookup();
+        vtu.fetchBeneficiaries(service: 'airtime');
       }
     });
   }
@@ -45,12 +51,20 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
   void dispose() {
     _phoneController.dispose();
     _amountController.dispose();
+    _beneficiaryNameController.dispose();
     super.dispose();
   }
 
   void _onPhoneChanged(String phone) async {
     final vtuProvider = Provider.of<VtuProvider>(context, listen: false);
-    final clean = phone.trim();
+    final sanitized = AppFormatters.sanitizePhoneNumber(phone);
+    if (sanitized != phone && sanitized.length == 11) {
+      _phoneController.value = TextEditingValue(
+        text: sanitized,
+        selection: TextSelection.collapsed(offset: sanitized.length),
+      );
+    }
+    final clean = sanitized.isEmpty ? phone.trim() : sanitized;
 
     if (clean.length == 11) {
       final detected = await vtuProvider.lookupNetwork(clean);
@@ -66,6 +80,31 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
     }
     if (mounted) {
       setState(() {});
+    }
+  }
+
+  Future<void> _pickContact() async {
+    try {
+      final contact = await _contactPicker.selectPhoneNumber();
+      if (contact == null) return;
+
+      final rawNumber = contact.selectedPhoneNumber ??
+          (contact.phoneNumbers?.isNotEmpty == true ? contact.phoneNumbers!.first : null);
+
+      if (rawNumber != null && rawNumber.isNotEmpty) {
+        final sanitized = AppFormatters.sanitizePhoneNumber(rawNumber);
+        _phoneController.text = sanitized;
+        _onPhoneChanged(sanitized);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not access contacts: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
     }
   }
 
@@ -127,6 +166,8 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
             phone: phone,
             amount: amount,
             pin: pin,
+            saveBeneficiary: _saveBeneficiary,
+            beneficiaryName: _beneficiaryNameController.text.trim(),
           ),
         ),
       ),
@@ -223,10 +264,12 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
                 hintText: 'e.g. 08012345678',
                 prefixIcon: Icon(Icons.phone_android_rounded, color: subCol),
                 onChanged: _onPhoneChanged,
-
-                suffixIcon: (_phoneController.text.trim().length == 11 && vtuProvider.detectedNetwork != null)
-                    ? Padding(
-                        padding: const EdgeInsets.all(10),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_phoneController.text.trim().length == 11 && vtuProvider.detectedNetwork != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
@@ -238,9 +281,152 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
                             style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold, fontSize: 11),
                           ),
                         ),
-                      )
-                    : null,
+                      ),
+                    IconButton(
+                      icon: Icon(Icons.contacts_rounded, color: primaryColor, size: 22),
+                      tooltip: 'Select from contacts',
+                      onPressed: _pickContact,
+                    ),
+                  ],
+                ),
               ),
+
+              // OPay-style Suggestions / Beneficiaries
+              Builder(
+                builder: (context) {
+                  final allBeneficiaries = vtuProvider.getAirtimeBeneficiaries();
+                  final query = _phoneController.text.trim();
+                  final suggestions = allBeneficiaries.where((b) {
+                    if (query.isEmpty) return true;
+                    return b.phone.contains(query) ||
+                        (b.name != null && b.name!.toLowerCase().contains(query.toLowerCase()));
+                  }).take(8).toList();
+
+                  if (suggestions.isEmpty) return const SizedBox.shrink();
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 10),
+                      Text(
+                        'RECENT / BENEFICIARIES',
+                        style: TextStyle(
+                          color: subCol,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: suggestions.map((b) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8.0),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  _phoneController.text = b.phone;
+                                  _onPhoneChanged(b.phone);
+                                  if (b.network != null && b.network!.isNotEmpty) {
+                                    final netKey = b.network!.toLowerCase();
+                                    if (_networks.any((n) => n['key'] == netKey)) {
+                                      setState(() {
+                                        _selectedNetwork = netKey;
+                                      });
+                                    }
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isDark ? const Color(0xFF192234) : Colors.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: isDark ? const Color(0xFF2E3A52) : const Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: b.isSaved ? const Color(0xFF10B981) : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        b.name != null && b.name!.isNotEmpty
+                                            ? '${b.name} (${b.phone.length >= 4 ? b.phone.substring(b.phone.length - 4) : b.phone})'
+                                            : b.phone,
+                                        style: TextStyle(
+                                          color: titleCol,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+
+              const SizedBox(height: 12),
+
+              // Add to Beneficiary Checkbox
+              Row(
+                children: [
+                  SizedBox(
+                    height: 24,
+                    width: 24,
+                    child: Checkbox(
+                      value: _saveBeneficiary,
+                      activeColor: primaryColor,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                      onChanged: (val) {
+                        setState(() {
+                          _saveBeneficiary = val ?? false;
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _saveBeneficiary = !_saveBeneficiary;
+                      });
+                    },
+                    child: Text(
+                      'Add to beneficiary',
+                      style: TextStyle(
+                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_saveBeneficiary) ...[
+                const SizedBox(height: 8),
+                ClayTextField(
+                  controller: _beneficiaryNameController,
+                  hintText: 'Beneficiary nickname (optional, e.g. Dad, Mom)',
+                  prefixIcon: Icon(Icons.bookmark_border_rounded, color: subCol, size: 20),
+                ),
+              ],
               const SizedBox(height: 24),
 
               // Amount Chips & Custom Input

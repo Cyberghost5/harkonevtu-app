@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/api/api_client.dart';
 import '../models/data_plan_model.dart';
 import '../models/data_network_model.dart';
+import '../models/beneficiary_model.dart';
 
 class VtuProvider extends ChangeNotifier {
   final ApiClient _apiClient = ApiClient();
@@ -10,13 +11,52 @@ class VtuProvider extends ChangeNotifier {
   String? _detectedNetwork;
   List<DataPlanModel> _dataPlans = [];
   List<DataNetworkModel> _dataNetworks = [];
+  List<BeneficiaryModel> _beneficiaries = [];
   String? _errorMessage;
 
   bool get isLoading => _isLoading;
   String? get detectedNetwork => _detectedNetwork;
   List<DataPlanModel> get dataPlans => _dataPlans;
   List<DataNetworkModel> get dataNetworks => _dataNetworks;
+  List<BeneficiaryModel> get beneficiaries => _beneficiaries;
   String? get errorMessage => _errorMessage;
+
+  List<BeneficiaryModel> getAirtimeBeneficiaries() {
+    return _beneficiaries
+        .where((b) => b.serviceType == 'airtime' || b.serviceType == 'all' || b.serviceType == null)
+        .toList();
+  }
+
+  List<BeneficiaryModel> getDataBeneficiaries() {
+    return _beneficiaries
+        .where((b) => b.serviceType == 'data' || b.serviceType == 'all' || b.serviceType == null)
+        .toList();
+  }
+
+  Future<void> fetchBeneficiaries({String? service}) async {
+    try {
+      final response = await _apiClient.get(
+        '/beneficiaries',
+        queryParameters: service != null ? {'service': service} : null,
+      );
+      if (response.status && response.data != null) {
+        dynamic rawList;
+        if (response.data is Map<String, dynamic>) {
+          final map = response.data as Map<String, dynamic>;
+          rawList = map['data'];
+        } else if (response.data is List) {
+          rawList = response.data;
+        }
+
+        if (rawList is List) {
+          _beneficiaries = rawList
+              .map((item) => BeneficiaryModel.fromJson(item as Map<String, dynamic>))
+              .toList();
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
 
   Future<void> fetchDataNetworks() async {
     try {
@@ -85,6 +125,8 @@ class VtuProvider extends ChangeNotifier {
     required String phone,
     required double amount,
     required String pin,
+    bool saveBeneficiary = false,
+    String? beneficiaryName,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -97,6 +139,9 @@ class VtuProvider extends ChangeNotifier {
         'amount': amount,
         'airtime_type': 'VTU',
         'transaction_pin': pin,
+        if (saveBeneficiary) 'save_beneficiary': true,
+        if (beneficiaryName != null && beneficiaryName.trim().isNotEmpty)
+          'beneficiary_name': beneficiaryName.trim(),
       });
 
       _isLoading = false;
@@ -156,6 +201,8 @@ class VtuProvider extends ChangeNotifier {
     required int planId,
     required String phone,
     required String pin,
+    bool saveBeneficiary = false,
+    String? beneficiaryName,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -166,6 +213,9 @@ class VtuProvider extends ChangeNotifier {
         'plan_id': planId,
         'phone': phone,
         'transaction_pin': pin,
+        if (saveBeneficiary) 'save_beneficiary': true,
+        if (beneficiaryName != null && beneficiaryName.trim().isNotEmpty)
+          'beneficiary_name': beneficiaryName.trim(),
       });
 
       _isLoading = false;
