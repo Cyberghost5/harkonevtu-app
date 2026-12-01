@@ -19,12 +19,14 @@ class LoginScreen extends StatefulWidget {
   final Function(Widget) onNavigate;
   final VoidCallback? onLoginSuccess;
   final String? initialEmail;
+  final bool isSessionLocked;
 
   const LoginScreen({
     super.key,
     required this.onNavigate,
     this.onLoginSuccess,
     this.initialEmail,
+    this.isSessionLocked = false,
   });
 
   @override
@@ -208,12 +210,59 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
+  String _getInitials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  Widget _buildInitialsAvatar(String displayName, Color primaryColor) {
+    final initials = _getInitials(displayName);
+    return Container(
+      height: 84,
+      width: 84,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          colors: [
+            primaryColor,
+            primaryColor.withValues(alpha: 0.75),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: initials.isNotEmpty
+          ? Text(
+              initials,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.0,
+              ),
+            )
+          : const Icon(Icons.person_rounded, size: 42, color: Colors.white),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
     final configProvider = Provider.of<AppConfigProvider>(context);
     final primaryColor = Theme.of(context).primaryColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cachedUser = authProvider.user;
+    final showUserAvatar = widget.isSessionLocked || cachedUser != null;
+    final rawName = cachedUser?.name.trim() ?? '';
+    final rawUsername = cachedUser?.username.trim() ?? '';
+    final displayName = rawName.isNotEmpty ? rawName : rawUsername;
+    final avatarUrl = cachedUser?.avatar;
+    final hasAvatarUrl = avatarUrl != null &&
+        avatarUrl.isNotEmpty &&
+        (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://'));
 
     return Scaffold(
       body: SafeArea(
@@ -226,36 +275,82 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Animated 3D Floating Logo Badge with rounded clip
+                  // Animated 3D Floating User Avatar (when locked/cached) or App Logo
                   Center(
                     child: ScaleTransition(
                       scale: _scaleAnimation,
-                      child: ClayContainer(
-                        borderRadius: 60,
-                        depth: 16,
-                        spread: 3,
-                        padding: const EdgeInsets.all(18),
-                        color: isDark ? const Color(0xFF1B2436) : Colors.white,
-                        child: configProvider.config?.logo1Url != null &&
-                                configProvider.config!.logo1Url!.isNotEmpty
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(50),
-                                child: CachedNetworkImage(
-                                  imageUrl: configProvider.config!.logo1Url!,
-                                  height: 60,
-                                  width: 60,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, _, _) => Icon(Icons.bolt_rounded, size: 60, color: primaryColor),
+                      child: showUserAvatar
+                          ? Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                ClayContainer(
+                                  borderRadius: 60,
+                                  depth: 16,
+                                  spread: 3,
+                                  padding: const EdgeInsets.all(6),
+                                  color: isDark ? const Color(0xFF1B2436) : Colors.white,
+                                  child: ClipOval(
+                                    child: hasAvatarUrl
+                                        ? CachedNetworkImage(
+                                            imageUrl: avatarUrl,
+                                            height: 84,
+                                            width: 84,
+                                            fit: BoxFit.cover,
+                                            placeholder: (_, _) => _buildInitialsAvatar(displayName, primaryColor),
+                                            errorWidget: (_, _, _) => _buildInitialsAvatar(displayName, primaryColor),
+                                          )
+                                        : _buildInitialsAvatar(displayName, primaryColor),
+                                  ),
                                 ),
-                              )
-                            : Icon(Icons.bolt_rounded, size: 60, color: primaryColor),
-                      ),
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    height: 28,
+                                    width: 28,
+                                    decoration: BoxDecoration(
+                                      color: primaryColor,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.lock_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ClayContainer(
+                              borderRadius: 60,
+                              depth: 16,
+                              spread: 3,
+                              padding: const EdgeInsets.all(18),
+                              color: isDark ? const Color(0xFF1B2436) : Colors.white,
+                              child: configProvider.config?.logo1Url != null &&
+                                      configProvider.config!.logo1Url!.isNotEmpty
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(50),
+                                      child: CachedNetworkImage(
+                                        imageUrl: configProvider.config!.logo1Url!,
+                                        height: 60,
+                                        width: 60,
+                                        fit: BoxFit.cover,
+                                        errorWidget: (_, _, _) => Icon(Icons.bolt_rounded, size: 60, color: primaryColor),
+                                      ),
+                                    )
+                                  : Icon(Icons.bolt_rounded, size: 60, color: primaryColor),
+                            ),
                     ),
                   ),
 
                   const SizedBox(height: 24),
                   Text(
-                    'Welcome Back',
+                    showUserAvatar && displayName.isNotEmpty ? displayName : 'Welcome Back',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: isDark ? Colors.white : const Color(0xFF0F172A),
@@ -264,7 +359,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Sign in to access your ${configProvider.appName} account',
+                    widget.isSessionLocked
+                        ? 'Session locked due to inactivity. Enter your password or use biometrics to unlock.'
+                        : (showUserAvatar
+                            ? 'Welcome back! Enter your password or use biometrics to access ${configProvider.appName}'
+                            : 'Sign in to access your ${configProvider.appName} account'),
                     style: TextStyle(
                       color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
                       fontSize: 14,
