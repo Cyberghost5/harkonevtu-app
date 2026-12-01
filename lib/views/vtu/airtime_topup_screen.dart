@@ -149,8 +149,15 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
   }
 
   void _executeAirtimePurchase(String phone, double amount, String pin) {
+    final saveBeneficiary = _saveBeneficiary;
+    final beneficiaryName = _beneficiaryNameController.text.trim();
+
     _phoneController.clear();
     _amountController.clear();
+    _beneficiaryNameController.clear();
+    setState(() {
+      _saveBeneficiary = false;
+    });
     Provider.of<VtuProvider>(context, listen: false).clearNetworkLookup();
 
     Navigator.push(
@@ -166,8 +173,8 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
             phone: phone,
             amount: amount,
             pin: pin,
-            saveBeneficiary: _saveBeneficiary,
-            beneficiaryName: _beneficiaryNameController.text.trim(),
+            saveBeneficiary: saveBeneficiary,
+            beneficiaryName: beneficiaryName,
           ),
         ),
       ),
@@ -260,7 +267,7 @@ class _AirtimeTopupScreenState extends State<AirtimeTopupScreen> {
               ClayTextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
-                maxLength: 11,
+                maxLength: 14,
                 hintText: 'e.g. 08012345678',
                 prefixIcon: Icon(Icons.phone_android_rounded, color: subCol),
                 onChanged: _onPhoneChanged,
