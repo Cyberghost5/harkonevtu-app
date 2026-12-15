@@ -136,12 +136,16 @@ class _ExamPinsHistoryScreenState extends State<ExamPinsHistoryScreen> {
     }
   }
 
-  Future<void> _downloadPdf() async {
+  Future<void> _downloadPdf({List<int>? ids, String? reference, int? pinIndex}) async {
     setState(() => _isDownloadingPdf = true);
     try {
       final bills = Provider.of<BillsProvider>(context, listen: false);
-      final List<int>? ids = _selectedTxIds.isNotEmpty ? _selectedTxIds.toList() : null;
-      final url = await bills.getExamPinPdfUrl(ids: ids);
+      final List<int>? targetIds = ids ?? (_selectedTxIds.isNotEmpty ? _selectedTxIds.toList() : null);
+      final url = await bills.getExamPinPdfUrl(
+        ids: targetIds,
+        reference: reference,
+        pinIndex: pinIndex,
+      );
 
       final uri = Uri.parse(url);
       final canLaunch = await canLaunchUrl(uri);
@@ -401,7 +405,7 @@ class _ExamPinsHistoryScreenState extends State<ExamPinsHistoryScreen> {
           ],
         ),
       ),
-      bottomSheet: items.isNotEmpty
+      bottomSheet: _selectedTxIds.isNotEmpty
           ? Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -420,16 +424,14 @@ class _ExamPinsHistoryScreenState extends State<ExamPinsHistoryScreen> {
                   depth: 10,
                   color: primaryColor,
                   isLoading: _isDownloadingPdf,
-                  onTap: _downloadPdf,
+                  onTap: () => _downloadPdf(),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(Icons.picture_as_pdf_rounded, color: Colors.white, size: 20),
                       const SizedBox(width: 10),
                       Text(
-                        _selectedTxIds.isNotEmpty
-                            ? 'Download Selected as PDF (${_selectedTxIds.length})'
-                            : 'Download All Exam PINs as PDF (A4)',
+                        'Download Selected as PDF (${_selectedTxIds.length})',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
@@ -680,6 +682,19 @@ class _ExamPinsHistoryScreenState extends State<ExamPinsHistoryScreen> {
                               tooltip: 'Copy PIN',
                               onPressed: () => _copyToClipboard(pinStr, 'Exam PIN'),
                             ),
+                            if (id != 0 || reference.isNotEmpty)
+                              IconButton(
+                                icon: const Icon(Icons.picture_as_pdf_rounded, size: 18, color: Color(0xFF10B981)),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Download this PIN (PDF)',
+                                onPressed: _isDownloadingPdf
+                                    ? null
+                                    : () => _downloadPdf(
+                                          ids: id != 0 ? [id] : null,
+                                          reference: reference.isNotEmpty ? reference : null,
+                                          pinIndex: idx,
+                                        ),
+                              ),
                           ],
                         ),
                         if (serialStr != null && serialStr.isNotEmpty) ...[
@@ -712,30 +727,70 @@ class _ExamPinsHistoryScreenState extends State<ExamPinsHistoryScreen> {
                 }),
               ],
 
-              // Footer: Portal instruction & Ref & Date
-              const SizedBox(height: 4),
+              // Footer: Portal instruction & Date & Individual PDF Download
+              const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
-                    child: Text(
-                      'Portal: $portalUrl',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: examColor,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Portal: $portalUrl',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: examColor,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          dateStr,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (pins.isNotEmpty && (id != 0 || reference.isNotEmpty))
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _isDownloadingPdf
+                          ? null
+                          : () => _downloadPdf(
+                                ids: id != 0 ? [id] : null,
+                                reference: reference.isNotEmpty ? reference : null,
+                              ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.download_rounded, size: 14, color: Color(0xFF10B981)),
+                            SizedBox(width: 4),
+                            Text(
+                              'PDF',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF10B981),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    dateStr,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
-                    ),
-                  ),
                 ],
               ),
             ],

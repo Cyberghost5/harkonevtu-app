@@ -8,6 +8,7 @@ import '../core/api/api_client.dart';
 import '../core/utils/formatters.dart';
 import '../providers/app_config_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/bills_provider.dart';
 import '../providers/dashboard_provider.dart';
 import '../models/transaction_model.dart';
 import 'widgets/clay_container.dart';
@@ -683,6 +684,104 @@ class _TransactionStatusScreenState extends State<TransactionStatusScreen>
         merged.addAll(data['details'] as Map<String, dynamic>);
       }
       merged.addAll(data);
+    }
+
+    // Handle Exam PINs list (tokens / pins / cards / epins) when returned as a non-empty list
+    List<dynamic>? rawTokensList;
+    for (final candidate in [
+      merged['tokens'],
+      merged['pins'],
+      merged['cards'],
+      merged['epins'],
+      merged['message'] is Map ? (merged['message'] as Map)['details'] is Map ? ((merged['message'] as Map)['details'] as Map)['epins'] : null : null,
+    ]) {
+      if (candidate is List && candidate.isNotEmpty) {
+        rawTokensList = candidate;
+        break;
+      }
+    }
+    if (rawTokensList != null && rawTokensList.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          Divider(color: Colors.grey.withValues(alpha: 0.3)),
+          const SizedBox(height: 8),
+          Text(
+            'PURCHASED EXAM PIN(S)',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: subCol, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
+          ),
+          const SizedBox(height: 8),
+          ...rawTokensList.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
+            final pinVal = item is Map ? (item['pin'] ?? item['token'] ?? item['code'] ?? '').toString() : item.toString();
+            final serialVal = item is Map ? (item['serial'] ?? item['serial_no'] ?? '').toString() : '';
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: primaryColor.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: primaryColor.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PIN ${idx + 1}: $pinVal',
+                          style: TextStyle(color: primaryColor, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                        ),
+                        if (serialVal.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Serial: $serialVal',
+                              style: TextStyle(color: subCol, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.copy_rounded, color: primaryColor, size: 18),
+                    tooltip: 'Copy PIN',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: pinVal));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('PIN copied to clipboard!')),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFF10B981), size: 18),
+                    tooltip: 'Download PIN (PDF)',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final url = await Provider.of<BillsProvider>(context, listen: false).getExamPinPdfUrl(
+                        reference: _reference,
+                        pinIndex: idx,
+                      );
+                      final uri = Uri.parse(url);
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      } else {
+                        await launchUrl(uri, mode: LaunchMode.platformDefault);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      );
     }
 
     final rawToken = merged['token'] ??
