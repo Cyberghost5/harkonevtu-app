@@ -623,7 +623,7 @@ class BillsProvider extends ChangeNotifier {
     }
   }
 
-  Future<String> getExamPinPdfUrl({List<int>? ids}) async {
+  Future<String> getExamPinPdfUrl({List<int>? ids, String? reference, int? pinIndex}) async {
     final token = await SecureStorageService().getToken() ?? '';
     final query = <String>[];
     if (token.isNotEmpty) {
@@ -631,6 +631,12 @@ class BillsProvider extends ChangeNotifier {
     }
     if (ids != null && ids.isNotEmpty) {
       query.add('ids=${ids.join(',')}');
+    }
+    if (reference != null && reference.trim().isNotEmpty) {
+      query.add('reference=${Uri.encodeComponent(reference.trim())}');
+    }
+    if (pinIndex != null) {
+      query.add('pin_index=$pinIndex');
     }
     final queryString = query.isNotEmpty ? '?${query.join('&')}' : '';
     return '${ApiConstants.baseUrl}/exam-pins/download-pdf$queryString';
